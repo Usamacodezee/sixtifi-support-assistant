@@ -1,0 +1,345 @@
+import type { IntentDefinition } from "@/types/assistant";
+
+export const INTENT_DEFINITIONS: IntentDefinition[] = [
+  {
+    id: "LEAVE_AMBIGUOUS",
+    label: "Ambiguous Leave Issue",
+    module: "leave",
+    keywords: ["leave"],
+    phrases: [
+      "leave is not working",
+      "issue with leave",
+      "problem with leave",
+      "leave not working",
+      "help with leave",
+      "leave problem",
+    ],
+    articleIds: [
+      "article-leave-01",
+      "article-leave-02",
+      "article-leave-03",
+      "article-leave-04",
+    ],
+    responseTemplate: "I can help you with that. What exactly is happening?",
+    followUpSuggestions: [],
+    ambiguous: true,
+    clarificationPrompt: "I can help you with that. What exactly is happening?",
+    clarificationOptions: [
+      {
+        id: "clarify-apply-leave",
+        label: "I cannot apply for leave.",
+        targetIntent: "APPLY_LEAVE",
+        followUpQuery: "How can I apply for leave?",
+      },
+      {
+        id: "clarify-leave-balance",
+        label: "My leave balance is incorrect.",
+        targetIntent: "LEAVE_BALANCE",
+        followUpQuery: "Where can I check my leave balance?",
+      },
+      {
+        id: "clarify-leave-pending",
+        label: "My leave request is pending.",
+        targetIntent: "LEAVE_APPROVAL",
+        followUpQuery: "Why is my leave request still pending approval?",
+      },
+      {
+        id: "clarify-cancel-leave",
+        label: "I cannot cancel my leave.",
+        targetIntent: "CANCEL_LEAVE",
+        followUpQuery: "How do I cancel a leave request?",
+      },
+    ],
+  },
+  {
+    id: "APPLY_LEAVE",
+    label: "Apply for Leave",
+    module: "leave",
+    keywords: ["apply", "leave", "request", "submit", "book", "take"],
+    phrases: [
+      "apply for leave",
+      "how can i apply for leave",
+      "submit leave request",
+      "take time off",
+      "request leave",
+      "cannot apply for leave",
+    ],
+    articleIds: ["article-leave-01", "article-leave-02"],
+    responseTemplate:
+      "You can apply for leave directly from your Sixtifi HRMS account under Leave Management.",
+    followUpSuggestions: [
+      "Where can I check my leave balance?",
+      "How do I cancel a leave request?",
+    ],
+    troubleshootingTreeId: "tree-leave-issue",
+  },
+  {
+    id: "LEAVE_BALANCE",
+    label: "Leave Balance",
+    module: "leave",
+    keywords: ["balance", "leave", "remaining", "accrual", "quota", "available"],
+    phrases: [
+      "check leave balance",
+      "my leave balance",
+      "leave balance is incorrect",
+      "how many leaves",
+      "remaining leave",
+    ],
+    articleIds: ["article-leave-02", "article-leave-01"],
+    responseTemplate:
+      "You can view your available, accrued, and pending leave balances in the Leave Management ledger.",
+    followUpSuggestions: [
+      "How can I apply for leave?",
+      "Why is my leave request pending?",
+    ],
+    troubleshootingTreeId: "tree-leave-issue",
+  },
+  {
+    id: "CANCEL_LEAVE",
+    label: "Cancel Leave Request",
+    module: "leave",
+    keywords: ["cancel", "withdraw", "revoke", "delete", "leave"],
+    phrases: [
+      "cancel leave",
+      "cancel a leave request",
+      "withdraw leave",
+      "cannot cancel my leave",
+    ],
+    articleIds: ["article-leave-03", "article-leave-04"],
+    responseTemplate:
+      "Pending leave requests can be withdrawn immediately from Leave History, while approved leaves route a cancellation notice to your manager.",
+    followUpSuggestions: [
+      "Where can I check my leave balance?",
+      "How can I apply for leave?",
+    ],
+    troubleshootingTreeId: "tree-leave-issue",
+  },
+  {
+    id: "LEAVE_APPROVAL",
+    label: "Leave Approval Status",
+    module: "leave",
+    keywords: ["approval", "pending", "manager", "approver", "leave", "waiting"],
+    phrases: [
+      "leave request is pending",
+      "leave approval",
+      "who approves my leave",
+      "send reminder for leave",
+    ],
+    articleIds: ["article-leave-04", "article-leave-01"],
+    responseTemplate:
+      "You can track the active approver and send a reminder directly from your Leave History timeline.",
+    followUpSuggestions: [
+      "How do I cancel a leave request?",
+      "Where can I check my leave balance?",
+    ],
+    troubleshootingTreeId: "tree-leave-issue",
+  },
+  {
+    id: "ATTENDANCE_ABSENT",
+    label: "Attendance Marked Absent",
+    module: "attendance",
+    keywords: ["absent", "attendance", "present", "incorrect", "marked", "yesterday"],
+    phrases: [
+      "marked absent",
+      "showing absent",
+      "attendance is incorrect",
+      "attendance is wrong",
+      "present but absent",
+      "why am i marked absent",
+      "attendance not updated",
+      "cannot correct my attendance",
+    ],
+    articleIds: [
+      "article-attendance-02",
+      "article-attendance-04",
+      "article-attendance-03",
+    ],
+    responseTemplate:
+      "An Absent status when you were present usually happens due to a single missing punch, un-synced biometric log, or work hours falling below the shift threshold. You can verify your punch logs and submit a regularization request.",
+    followUpSuggestions: [
+      "How can I regularize attendance?",
+      "How do I report a missed punch?",
+    ],
+    troubleshootingTreeId: "tree-attendance-absent",
+  },
+  {
+    id: "ATTENDANCE_MISSING_PUNCH",
+    label: "Missing Punch",
+    module: "attendance",
+    keywords: ["punch", "missing", "forgot", "clock", "incomplete"],
+    phrases: [
+      "missing punch",
+      "missed punch",
+      "forgot to punch",
+      "report a missed punch",
+      "punch not recorded",
+    ],
+    articleIds: ["article-attendance-03", "article-attendance-02"],
+    responseTemplate:
+      "You can inspect your raw punch timestamps in My Attendance and submit a Missing Punch regularization request for manager approval.",
+    followUpSuggestions: [
+      "How can I regularize attendance?",
+      "Why is my attendance incorrect?",
+    ],
+    troubleshootingTreeId: "tree-missing-punch",
+  },
+  {
+    id: "ATTENDANCE_REGULARIZATION",
+    label: "Attendance Regularization",
+    module: "attendance",
+    keywords: ["regularize", "regularization", "attendance", "correction", "fix"],
+    phrases: [
+      "regularize attendance",
+      "attendance regularization",
+      "correct my attendance",
+      "fix my attendance",
+    ],
+    articleIds: ["article-attendance-02", "article-attendance-01"],
+    responseTemplate:
+      "Attendance Regularization lets you submit your actual In-Time and Out-Time with a reason so your reporting manager can update the status.",
+    followUpSuggestions: [
+      "How do I report a missed punch?",
+      "Understanding Attendance Status",
+    ],
+    troubleshootingTreeId: "tree-attendance-absent",
+  },
+  {
+    id: "ATTENDANCE_VIEW",
+    label: "View Attendance",
+    module: "attendance",
+    keywords: ["view", "check", "attendance", "calendar", "shift", "hours"],
+    phrases: [
+      "view attendance",
+      "check my attendance",
+      "attendance calendar",
+      "work hours",
+    ],
+    articleIds: ["article-attendance-01", "article-attendance-04"],
+    responseTemplate:
+      "Your daily punches, shift timings, and monthly attendance calendar are available under Attendance > My Attendance.",
+    followUpSuggestions: [
+      "How can I regularize attendance?",
+      "Understanding Attendance Status",
+    ],
+  },
+  {
+    id: "DOWNLOAD_PAYSLIP",
+    label: "Download Payslip",
+    module: "payroll",
+    keywords: ["payslip", "download", "pdf", "salary", "slip"],
+    phrases: [
+      "download payslip",
+      "download my payslip",
+      "get my payslip",
+      "where is my payslip",
+      "payslip password",
+    ],
+    articleIds: ["article-payroll-01", "article-payroll-02"],
+    responseTemplate:
+      "You can download monthly PDF payslips from Payroll > My Salary & Payslips once the monthly payroll cycle is released.",
+    followUpSuggestions: [
+      "What are salary components?",
+      "Why is my salary different?",
+    ],
+    troubleshootingTreeId: "tree-payroll-issue",
+  },
+  {
+    id: "SALARY_COMPONENTS",
+    label: "Salary Components & Variance",
+    module: "payroll",
+    keywords: ["salary", "components", "ctc", "different", "less", "hra", "basic"],
+    phrases: [
+      "salary components",
+      "what are salary components",
+      "why is my salary different",
+      "salary breakdown",
+      "gross vs net",
+    ],
+    articleIds: ["article-payroll-02", "article-payroll-03"],
+    responseTemplate:
+      "Your Salary Structure shows fixed earnings (Basic, HRA, Special Allowance) alongside variable payouts and statutory deductions.",
+    followUpSuggestions: [
+      "How can I download my payslip?",
+      "Understanding Payroll Deductions",
+    ],
+    troubleshootingTreeId: "tree-payroll-issue",
+  },
+  {
+    id: "PAYROLL_DEDUCTIONS",
+    label: "Payroll Deductions & Tax",
+    module: "payroll",
+    keywords: ["deductions", "tax", "tds", "pf", "lop", "cut"],
+    phrases: [
+      "payroll deductions",
+      "why was tax deducted",
+      "tds deduction",
+      "lop deduction",
+    ],
+    articleIds: ["article-payroll-03", "article-payroll-02"],
+    responseTemplate:
+      "Monthly deductions include statutory Provident Fund, Professional Tax, Income Tax (TDS), and any Loss of Pay (LOP) adjustments.",
+    followUpSuggestions: [
+      "How can I download my payslip?",
+      "What are salary components?",
+    ],
+    troubleshootingTreeId: "tree-payroll-issue",
+  },
+  {
+    id: "UPDATE_PROFILE",
+    label: "Update Personal Information",
+    module: "profile",
+    keywords: ["personal", "profile", "address", "phone", "emergency", "update"],
+    phrases: [
+      "update personal information",
+      "change phone number",
+      "update address",
+      "edit profile",
+    ],
+    articleIds: ["article-profile-01", "article-profile-02"],
+    responseTemplate:
+      "You can update your contact details, address, and emergency contacts directly from My Profile > Personal Details.",
+    followUpSuggestions: ["How do I update my bank details?"],
+  },
+  {
+    id: "UPDATE_BANK_DETAILS",
+    label: "Update Bank Details",
+    module: "profile",
+    keywords: ["bank", "account", "ifsc", "cheque", "salary", "update"],
+    phrases: [
+      "update bank details",
+      "change bank account",
+      "salary bank account",
+    ],
+    articleIds: ["article-profile-02", "article-profile-01"],
+    responseTemplate:
+      "You can submit a new bank account under My Profile > Bank & Statutory Details with a cancelled cheque for Finance verification.",
+    followUpSuggestions: ["How can I download my payslip?"],
+  },
+  {
+    id: "EXPENSE_REIMBURSEMENT",
+    label: "Expense & Reimbursement",
+    module: "expenses",
+    keywords: ["expense", "claim", "reimbursement", "receipt", "payout", "travel"],
+    phrases: [
+      "submit expense",
+      "expense claim",
+      "reimbursement status",
+      "when will i get reimbursed",
+    ],
+    articleIds: ["article-expenses-01", "article-expenses-02"],
+    responseTemplate:
+      "You can submit new claims with receipts under Expenses > My Claims and track approval and payout stages in real time.",
+    followUpSuggestions: ["Understanding Reimbursement Status"],
+  },
+  {
+    id: "RECRUITMENT_CANDIDATE",
+    label: "Recruitment & Candidates",
+    module: "help-center",
+    keywords: ["recruitment", "candidate", "interview", "hiring", "applicant"],
+    phrases: ["candidate status", "recruitment pipeline", "interview feedback"],
+    articleIds: [],
+    responseTemplate:
+      "Recruitment pipeline configuration is managed by Talent Acquisition Admins.",
+    followUpSuggestions: [],
+  },
+];
