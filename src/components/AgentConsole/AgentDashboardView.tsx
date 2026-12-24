@@ -4,6 +4,7 @@ import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import ConfirmationNumberOutlinedIcon from "@mui/icons-material/ConfirmationNumberOutlined";
 import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 import HourglassEmptyOutlinedIcon from "@mui/icons-material/HourglassEmptyOutlined";
+import TimerOffOutlinedIcon from "@mui/icons-material/TimerOffOutlined";
 import TrendingUpOutlinedIcon from "@mui/icons-material/TrendingUpOutlined";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
@@ -65,21 +66,26 @@ export const AgentDashboardView = ({
     const open = chats.filter((c) => c.status === "active").length;
     const resolved = chats.filter((c) => c.status === "resolved").length;
     const converted = chats.filter((c) => c.status === "converted").length;
+    const closed = chats.filter((c) => c.status === "closed").length;
     const total = chats.length;
-    const closedTotal = resolved + converted;
+    const outcomeTotal = resolved + converted;
     const deflectionRate =
-      closedTotal > 0 ? Math.round((resolved / closedTotal) * 100) : 100;
+      outcomeTotal > 0 ? Math.round((resolved / outcomeTotal) * 100) : 100;
     const escalationRate =
       total > 0 ? Math.round((converted / total) * 100) : 0;
+    const abandonmentRate =
+      total > 0 ? Math.round((closed / total) * 100) : 0;
 
     return {
       waiting,
       open,
       resolved,
       converted,
+      closed,
       total,
       deflectionRate,
       escalationRate,
+      abandonmentRate,
     };
   }, [chats]);
 
@@ -167,6 +173,11 @@ export const AgentDashboardView = ({
       value: metrics.converted,
       color: theme.palette.primary.main,
     },
+    {
+      label: "Timed Out / Closed",
+      value: metrics.closed,
+      color: theme.palette.error.main,
+    },
   ];
 
   const radius = 56;
@@ -232,13 +243,20 @@ export const AgentDashboardView = ({
       color: theme.palette.primary.main,
       icon: <ConfirmationNumberOutlinedIcon fontSize="small" />,
     },
+    {
+      label: "Timed Out / Abandoned",
+      value: metrics.closed,
+      subtext: `${metrics.abandonmentRate}% inactive close (excl. from resolution)`,
+      color: theme.palette.error.main,
+      icon: <TimerOffOutlinedIcon fontSize="small" />,
+    },
   ];
 
   return (
     <Stack spacing={2}>
       <Grid container spacing={2}>
         {kpiCards.map((card) => (
-          <Grid key={card.label} size={{ xs: 12, sm: 6, lg: 3 }}>
+          <Grid key={card.label} size={{ xs: 12, sm: 6, md: 4, lg: 2.4 }}>
             <Paper
               elevation={0}
               sx={{

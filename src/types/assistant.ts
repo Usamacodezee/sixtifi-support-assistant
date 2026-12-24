@@ -43,7 +43,32 @@ export type LiveChatStatus =
   | "waiting"
   | "active"
   | "resolved"
-  | "converted";
+  | "converted"
+  | "closed";
+
+export type CloseReason =
+  | "agent_resolved"
+  | "user_inactivity_timeout"
+  | "converted_to_ticket"
+  | "employee_closed";
+
+export type AwaitingReplyFrom = "employee" | "agent";
+
+export type EmployeeChatSession = {
+  id: string;
+  categoryId: string;
+  categoryName: string;
+  teamName: string;
+  assignedAgent: AgentProfile | null;
+  status: LiveChatStatus;
+  closeReason: CloseReason | null;
+  createdAt: string;
+  closedAt: string | null;
+  moduleLabel: string;
+  linkedTicketId: string | null;
+  lastMessage: string;
+  messages: ChatMessage[];
+};
 
 export type AgentProfile = {
   id: string;

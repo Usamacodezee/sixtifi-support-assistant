@@ -21,8 +21,13 @@ import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
 import { type ReactNode, useMemo, useState } from "react";
 import { KNOWLEDGE_ARTICLES } from "@/data/articles";
-import { getArticleById, searchArticles } from "@/services/articleSearch";
-import type { ArticleCategory, KnowledgeArticle } from "@/types/article";
+import { getArticleById, searchArticlesWithMeta } from "@/services/articleSearch";
+import type {
+  ArticleCategory,
+  ArticleSearchScope,
+  HrmsModuleId,
+  KnowledgeArticle,
+} from "@/types/article";
 import { ArticleReader } from "./ArticleReader";
 import { CategoryCard } from "./CategoryCard";
 
@@ -68,15 +73,37 @@ export const HelpCenterPage = ({
   const theme = useTheme();
   const { borderSubtle, surfaceSubtle } = theme.palette.app;
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchScope, setSearchScope] = useState<ArticleSearchScope>("global");
   const [selectedCategory, setSelectedCategory] = useState<ArticleCategory | null>(null);
   const [readingArticle, setReadingArticle] = useState<KnowledgeArticle | null>(null);
 
-  const searchResults = useMemo(() => {
+  const categoryToModule: Record<ArticleCategory, HrmsModuleId> = {
+    Attendance: "attendance",
+    "Leave Management": "leave",
+    Payroll: "payroll",
+    "Employee Profile": "profile",
+    Expenses: "expenses",
+  };
+
+  const activeModule: HrmsModuleId = selectedCategory
+    ? categoryToModule[selectedCategory]
+    : "help-center";
+
+  const searchResponse = useMemo(() => {
     if (!searchQuery.trim()) {
-      return [];
+      return null;
     }
-    return searchArticles({ query: searchQuery, limit: 6, minScore: 10 });
-  }, [searchQuery]);
+    return searchArticlesWithMeta({
+      query: searchQuery,
+      currentModule: activeModule,
+      scope: searchScope,
+      limit: 6,
+      minScore: 10,
+    });
+  }, [activeModule, searchQuery, searchScope]);
+
+  const searchResults = searchResponse?.data ?? [];
+  const searchMeta = searchResponse?.meta ?? null;
 
   const featuredArticles = useMemo(
     () => KNOWLEDGE_ARTICLES.filter((article) => article.featured),
@@ -157,19 +184,57 @@ export const HelpCenterPage = ({
               >
                 {searchResults.length > 0 ? (
                   <Stack spacing={1}>
-                    <Typography variant="caption" fontWeight={600} color="text.secondary">
-                      Matching articles ({searchResults.length})
-                    </Typography>
+                    <Stack
+                      direction="row"
+                      justifyContent="space-between"
+                      alignItems="center"
+                      flexWrap="wrap"
+                      gap={1}
+                    >
+                      <Typography variant="caption" fontWeight={600} color="text.secondary">
+                        {searchMeta?.fallbackToGlobal && selectedCategory
+                          ? `No results in ${selectedCategory} — showing results from all modules (${searchResults.length})`
+                          : `Matching articles (${searchResults.length})`}
+                      </Typography>
 
-                    {searchResults.map(({ article }) => (
+                      {selectedCategory && (
+                        <Stack direction="row" spacing={0.5}>
+                          <Chip
+                            size="small"
+                            label="All Modules"
+                            color={searchScope === "global" ? "primary" : "default"}
+                            variant={searchScope === "global" ? "filled" : "outlined"}
+                            onClick={() => setSearchScope("global")}
+                          />
+                          <Chip
+                            size="small"
+                            label={`${selectedCategory} Only`}
+                            color={searchScope === "module" ? "primary" : "default"}
+                            variant={searchScope === "module" ? "filled" : "outlined"}
+                            onClick={() => setSearchScope("module")}
+                          />
+                        </Stack>
+                      )}
+                    </Stack>
+
+                    {searchResults.map(({ article, isCurrentModule }) => (
                       <Button
                         key={article.id}
                         variant="text"
                         onClick={() => setReadingArticle(article)}
-                        sx={{ justifyContent: "space-between", textAlign: "left" }}
+                        sx={{ justifyContent: "space-between", textAlign: "left", gap: 1 }}
                       >
                         <span>{article.title}</span>
-                        <Chip label={article.category} size="small" variant="outlined" />
+                        <Chip
+                          label={
+                            selectedCategory && !isCurrentModule
+                              ? `Also in ${article.category}`
+                              : article.category
+                          }
+                          size="small"
+                          color={selectedCategory && !isCurrentModule ? "warning" : "default"}
+                          variant="outlined"
+                        />
                       </Button>
                     ))}
                   </Stack>

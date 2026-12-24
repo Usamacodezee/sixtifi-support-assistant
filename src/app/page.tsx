@@ -240,8 +240,12 @@ export default function HomePage() {
             contextLabel={assistant.context.label}
             chatMode={assistant.chatMode}
             assignedAgent={assistant.assignedAgent}
+            liveChatStatus={assistant.liveChatStatus}
+            closeReason={assistant.closeReason}
+            queueWaitTimedOut={assistant.queueWaitTimedOut}
             messages={assistant.messages}
             agentMessages={assistant.agentMessages}
+            chatHistory={assistant.chatHistory}
             isAgentTyping={assistant.isAgentTyping}
             suggestedArticles={assistant.suggestedArticles}
             conversationState={assistant.conversationState}
@@ -251,6 +255,8 @@ export default function HomePage() {
             onReset={assistant.resetConversation}
             onOpenAgentTab={assistant.openAgentTab}
             onStartAgentChat={assistant.startAgentChat}
+            onStartNewAgentChat={assistant.startNewAgentChat}
+            onConvertToTicket={assistant.convertLiveChatToTicket}
             onSwitchToAssistant={assistant.switchToAssistantMode}
             onSendQuery={(query) => assistant.sendQuery(query)}
             onSelectSuggestedArticle={assistant.selectSuggestedArticle}

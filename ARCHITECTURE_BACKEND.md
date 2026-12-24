@@ -51,8 +51,20 @@ Stores both Assistant and Live Agent chat sessions cleanly separated by `channel
 | `source_session_id` | `UUID` (Nullable, FK) | Links an `agent` session back to the prior `assistant` session |
 | `handoff_summary` | `JSONB` (Nullable) | Prefilled intent, attempted steps, and original query |
 | `linked_ticket_id` | `UUID` (Nullable, FK) | Populated **only** if explicitly converted to a ticket |
+| `awaiting_reply_from` | `VARCHAR(10)` (Nullable) | `'employee'` or `'agent'` — drives inactivity timer |
+| `inactivity_deadline_at` | `TIMESTAMPTZ` (Nullable) | `NOW() + 30 min` when `awaiting_reply_from = 'employee'` |
+| `close_reason` | `VARCHAR(40)` (Nullable) | `'agent_resolved'`, `'user_inactivity_timeout'`, `'converted_to_ticket'`, `'employee_closed'` |
 | `created_at` | `TIMESTAMPTZ` | Session start time |
 | `closed_at` | `TIMESTAMPTZ` | Resolution/close timestamp |
+
+```sql
+CREATE INDEX idx_sessions_inactivity_deadline
+  ON support_chat_sessions (inactivity_deadline_at)
+  WHERE status = 'assigned'
+    AND channel_type = 'agent'
+    AND awaiting_reply_from = 'employee'
+    AND inactivity_deadline_at IS NOT NULL;
+```
 
 ### 2.2 `support_chat_messages`
 
@@ -143,6 +155,37 @@ GET    /api/v1/kb/articles/:articleId
    If the employee started in **Assistant Chat** and clicked **Chat with Live Agent**, the backend copies a compact `handoff_summary` (last query, detected intent, module, and troubleshooting answers) into the new `agent` session so the agent sees the context immediately without merging the two chat feeds.
 4. **Optional Ticket Conversion**:
    Only when the agent clicks **Create Ticket from Chat** (or the employee clicks **Raise Request**), the backend creates a row in `support_tickets` with `source_chat_session_id = session.id` and attaches the formatted transcript.
+5. **Queue Wait Timeout (5 min)**:
+   If an `agent` session remains `queued` (unassigned) for 5 minutes, notify the employee with an option to **Convert to Ticket** while leaving the chat in queue if they prefer to wait.
+6. **Employee Inactivity Auto-Close (25 min warning, 30 min `closed`)**:
+   - When an **agent** sends a message, set `awaiting_reply_from = 'employee'` and `inactivity_deadline_at = NOW() + INTERVAL '30 minutes'`.
+   - When the **employee** replies, pause the timer (`awaiting_reply_from = 'agent'`, `inactivity_deadline_at = NULL`).
+   - At **25 min**, send a system warning: *"Are you still there? This chat will automatically close in 5 minutes if we don't hear back."*
+   - At **30 min**, a scheduled worker (every 60s) closes expired chats as **`closed`** (never `resolved`) with `close_reason = 'user_inactivity_timeout'`, decrements `active_chat_count`, emits `session:closed`, and keeps them excluded from Resolution Rate analytics:
+
+```sql
+WITH expired AS (
+  SELECT id, assigned_agent_id, tenant_id
+  FROM support_chat_sessions
+  WHERE status = 'assigned'
+    AND channel_type = 'agent'
+    AND awaiting_reply_from = 'employee'
+    AND inactivity_deadline_at <= NOW()
+  ORDER BY inactivity_deadline_at ASC
+  LIMIT 200
+  FOR UPDATE SKIP LOCKED
+)
+UPDATE support_chat_sessions s
+SET
+  status = 'closed',
+  close_reason = 'user_inactivity_timeout',
+  closed_at = NOW(),
+  awaiting_reply_from = NULL,
+  inactivity_deadline_at = NULL
+FROM expired e
+WHERE s.id = e.id
+RETURNING s.id, s.tenant_id, s.assigned_agent_id;
+```
 
 ---
 

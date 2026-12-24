@@ -71,14 +71,21 @@ const SOURCE_APP_DOMAIN = "https://hrms.sixtifi.com";
 
 const STATUS_META: Record<
   LiveChatStatus,
-  { label: string; color: "default" | "warning" | "info" | "success" | "primary" }
+  {
+    label: string;
+    color: "default" | "warning" | "info" | "success" | "primary" | "error";
+  }
 > = {
   idle: { label: "No Active Chat", color: "default" },
   waiting: { label: "Broadcast to Team", color: "warning" },
   active: { label: "Open · Accepted", color: "info" },
   resolved: { label: "Resolved (No Ticket)", color: "success" },
   converted: { label: "Converted to Ticket", color: "primary" },
+  closed: { label: "Closed (Inactive)", color: "error" },
 };
+
+const isChatEnded = (status: LiveChatStatus): boolean =>
+  status === "resolved" || status === "converted" || status === "closed";
 
 type ConsoleSection = "dashboard" | "my-open-chats" | "all-chats";
 
@@ -271,6 +278,143 @@ const HISTORICAL_DEMO_CHATS: TrackedChatRecord[] = [
       },
     ],
   },
+  {
+    id: "SESS-20261223-1640",
+    employeeName: "Rohan Deshmukh",
+    categoryName: "Attendance & Shifts",
+    teamName: "Attendance Support Team",
+    agentName: "Aarohi Shah",
+    status: "closed",
+    lastMessage: "Chat closed due to 30 minutes of inactivity.",
+    isLiveSession: false,
+    moduleLabel: "Attendance",
+    sourceUrl: `${SOURCE_APP_DOMAIN}/employee/attendance/logs`,
+    handoffSummary: "How to Fix Missing Punch / Attendance Regularization",
+    messages: [
+      {
+        id: "hist-4-1",
+        sender: "system",
+        type: "system",
+        text: "Your request has been routed to the Attendance Support Team (Attendance & Shifts).",
+        timestamp: "04:40 PM",
+      },
+      {
+        id: "hist-4-2",
+        sender: "employee",
+        type: "text",
+        text: "My out-punch from yesterday evening did not sync.",
+        timestamp: "04:41 PM",
+      },
+      {
+        id: "hist-4-3",
+        sender: "agent",
+        type: "text",
+        text: "Could you confirm the branch gate and approximate exit time?",
+        timestamp: "04:43 PM",
+      },
+      {
+        id: "hist-4-4",
+        sender: "system",
+        type: "system",
+        text: "Are you still there? This chat will automatically close in 5 minutes if we don't hear back.",
+        timestamp: "05:08 PM",
+      },
+      {
+        id: "hist-4-5",
+        sender: "system",
+        type: "system",
+        text: "Chat closed due to 30 minutes of inactivity. Start a new chat anytime if you still need help.",
+        timestamp: "05:13 PM",
+      },
+    ],
+  },
+  {
+    id: "SESS-20261222-1410",
+    employeeName: "Ananya Rao",
+    categoryName: "Payroll & Tax",
+    teamName: "Payroll & Compliance Team",
+    agentName: "Rohan Mehta",
+    status: "converted",
+    lastMessage: "Converted to Support Ticket TKT-118 (Payroll & Tax).",
+    isLiveSession: false,
+    moduleLabel: "Payroll",
+    sourceUrl: `${SOURCE_APP_DOMAIN}/employee/payroll/payslips`,
+    handoffSummary: "Understanding Monthly Payslip & Tax Deductions",
+    linkedTicketId: "TKT-118",
+    messages: [
+      {
+        id: "hist-5-1",
+        sender: "system",
+        type: "system",
+        text: "Your request has been routed to the Payroll & Compliance Team (Payroll & Tax).",
+        timestamp: "02:10 PM",
+      },
+      {
+        id: "hist-5-2",
+        sender: "employee",
+        type: "text",
+        text: "December TDS is higher even after submitting 80C proofs.",
+        timestamp: "02:12 PM",
+      },
+      {
+        id: "hist-5-3",
+        sender: "agent",
+        type: "text",
+        text: "Converting this to a formal ticket for payroll compliance audit.",
+        timestamp: "02:25 PM",
+      },
+      {
+        id: "hist-5-4",
+        sender: "system",
+        type: "system",
+        text: "Converted to Support Ticket TKT-118 (Payroll & Tax). Future follow-ups will use Ticket Chat & SLA tracking.",
+        timestamp: "02:26 PM",
+      },
+    ],
+  },
+  {
+    id: "SESS-20261222-0950",
+    employeeName: "Karan Malhotra",
+    categoryName: "Expense Claims",
+    teamName: "Finance & Claims Team",
+    agentName: "Sagar Jain",
+    status: "closed",
+    lastMessage: "Chat closed due to 30 minutes of inactivity.",
+    isLiveSession: false,
+    moduleLabel: "Expenses",
+    sourceUrl: `${SOURCE_APP_DOMAIN}/employee/expenses/claims`,
+    handoffSummary: "How to Submit Travel & Meal Reimbursements",
+    messages: [
+      {
+        id: "hist-6-1",
+        sender: "system",
+        type: "system",
+        text: "Your request has been routed to the Finance & Claims Team (Expense Claims).",
+        timestamp: "09:50 AM",
+      },
+      {
+        id: "hist-6-2",
+        sender: "employee",
+        type: "text",
+        text: "My hotel reimbursement receipt upload failed twice.",
+        timestamp: "09:51 AM",
+      },
+      {
+        id: "hist-6-3",
+        sender: "agent",
+        type: "text",
+        text: "What file format and size are you uploading? PDF under 5 MB works best.",
+        timestamp: "09:53 AM",
+      },
+      {
+        id: "hist-6-4",
+        sender: "system",
+        type: "system",
+        text: "Chat closed due to 30 minutes of inactivity. Start a new chat anytime if you still need help.",
+        timestamp: "10:23 AM",
+      },
+    ],
+  },
 ];
 
 export const AgentConsoleView = ({
@@ -313,8 +457,7 @@ export const AgentConsoleView = ({
   const effectiveHandoverCategoryId = handoverCategoryId ?? liveChatCategoryId;
 
   const hasSession = liveChatStatus !== "idle" || agentMessages.length > 0;
-  const isClosed =
-    liveChatStatus === "resolved" || liveChatStatus === "converted";
+  const isClosed = isChatEnded(liveChatStatus);
   const fullSourceUrl = `${SOURCE_APP_DOMAIN}${context.route}`;
 
   const allTrackedChats = useMemo<TrackedChatRecord[]>(() => {
@@ -464,6 +607,10 @@ export const AgentConsoleView = ({
       converted: {
         bg: alpha(theme.palette.info.main, 0.12),
         fg: theme.palette.info.dark,
+      },
+      closed: {
+        bg: alpha(theme.palette.error.main, 0.12),
+        fg: theme.palette.error.dark,
       },
     };
     const token = colorMap[status];
@@ -706,6 +853,7 @@ export const AgentConsoleView = ({
                       <MenuItem value="active">Open</MenuItem>
                       <MenuItem value="resolved">Resolved</MenuItem>
                       <MenuItem value="converted">Converted</MenuItem>
+                      <MenuItem value="closed">Closed (Inactive)</MenuItem>
                     </Select>
                   </FormControl>
                 </Stack>
@@ -762,8 +910,7 @@ export const AgentConsoleView = ({
                         </Stack>
 
                         <Stack direction="row" spacing={1} flexShrink={0}>
-                          {(chat.status === "resolved" ||
-                            chat.status === "converted") && (
+                          {isChatEnded(chat.status) && (
                             <Button
                               size="small"
                               variant="outlined"
@@ -777,15 +924,13 @@ export const AgentConsoleView = ({
                           <Button
                             size="small"
                             variant={
-                              chat.status === "resolved" ||
-                              chat.status === "converted"
+                              isChatEnded(chat.status)
                                 ? "outlined"
                                 : "contained"
                             }
                             onClick={() => openChatInConsole(chat.id)}
                           >
-                            {chat.status === "resolved" ||
-                            chat.status === "converted"
+                            {isChatEnded(chat.status)
                               ? "View Transcript"
                               : "Open Thread"}
                           </Button>
@@ -900,8 +1045,7 @@ export const AgentConsoleView = ({
                           </Stack>
 
                           <Stack direction="row" spacing={1} flexShrink={0}>
-                            {(chat.status === "resolved" ||
-                              chat.status === "converted") && (
+                            {isChatEnded(chat.status) && (
                               <Button
                                 size="small"
                                 variant="outlined"
@@ -917,8 +1061,7 @@ export const AgentConsoleView = ({
                               variant="outlined"
                               onClick={() => openChatInConsole(chat.id)}
                             >
-                              {chat.status === "resolved" ||
-                              chat.status === "converted"
+                              {isChatEnded(chat.status)
                                 ? "View Transcript"
                                 : "Open in Console"}
                             </Button>
@@ -1098,8 +1241,7 @@ export const AgentConsoleView = ({
 
                   {activeConsoleChat && (
                     <Stack direction="row" spacing={1}>
-                      {(activeConsoleChat.status === "resolved" ||
-                        activeConsoleChat.status === "converted") && (
+                      {isChatEnded(activeConsoleChat.status) && (
                         <Button
                           size="small"
                           variant="outlined"
@@ -1319,8 +1461,7 @@ export const AgentConsoleView = ({
                   </Box>
 
                   {activeConsoleChat &&
-                    (activeConsoleChat.status === "resolved" ||
-                      activeConsoleChat.status === "converted") && (
+                    isChatEnded(activeConsoleChat.status) && (
                       <>
                         <Divider />
                         <Button

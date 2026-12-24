@@ -2,6 +2,7 @@
 
 import { DateTime } from "luxon";
 import { useCallback, useEffect, useReducer } from "react";
+import { INITIAL_MOCK_CHAT_HISTORY } from "@/data/mockChatSessions";
 import { APP_CONTEXTS, CONTEXTUAL_PROMPTS, DEMO_SCENARIOS } from "@/data/suggestions";
 import { TROUBLESHOOTING_TREES } from "@/data/troubleshooting";
 import {
@@ -26,10 +27,13 @@ import type { HrmsModuleId, KnowledgeArticle, RankedArticle } from "@/types/arti
 import type {
   AgentProfile,
   AppContext,
+  AwaitingReplyFrom,
   ChatMessage,
   ChatMode,
   ClarificationOption,
+  CloseReason,
   ConversationState,
+  EmployeeChatSession,
   EscalationSummary,
   FeedbackStatus,
   IntentDetectionResult,
@@ -42,11 +46,26 @@ import type { RaiseRequestFormValues, SimulatedTicket } from "@/types/ticket";
 
 const STORAGE_KEY = "sixtifi-support-assistant-demo-v1";
 
+const INACTIVITY_WARNING_MS = 25 * 60 * 1000;
+const INACTIVITY_CLOSE_MS = 30 * 60 * 1000;
+const QUEUE_WAIT_TIMEOUT_MS = 5 * 60 * 1000;
+const TIMEOUT_SWEEP_INTERVAL_MS = 15 * 1000;
+
+const isLiveChatEnded = (status: LiveChatStatus): boolean =>
+  status === "resolved" || status === "converted" || status === "closed";
+
 type AssistantStoreState = {
   isOpen: boolean;
   chatMode: ChatMode;
   assignedAgent: AgentProfile | null;
   liveChatStatus: LiveChatStatus;
+  closeReason: CloseReason | null;
+  closedAt: string | null;
+  awaitingReplyFrom: AwaitingReplyFrom | null;
+  inactivityWarningSent: boolean;
+  inactivityDeadlineAt: number | null;
+  queueStartedAt: number | null;
+  queueWaitTimedOut: boolean;
   liveChatCategoryId: string;
   liveChatCategoryName: string;
   liveChatTeamName: string;
@@ -56,6 +75,7 @@ type AssistantStoreState = {
   linkedTicketId: string | null;
   lastReadArticleTitle: string | null;
   tickets: SimulatedTicket[];
+  chatHistory: EmployeeChatSession[];
   conversationState: ConversationState;
   messages: ChatMessage[];
   agentMessages: ChatMessage[];
@@ -159,12 +179,21 @@ type AssistantAction =
       systemMessage: ChatMessage;
     }
   | { type: "SEND_AGENT_CONSOLE_MESSAGE"; message: ChatMessage }
-  | { type: "RESOLVE_LIVE_CHAT"; systemMessage: ChatMessage }
+  | { type: "RESOLVE_LIVE_CHAT"; systemMessage: ChatMessage; closedAt: string }
   | {
       type: "CONVERT_CHAT_TO_TICKET";
       ticket: SimulatedTicket;
       systemMessage: ChatMessage;
+      closedAt: string;
     }
+  | { type: "SEND_INACTIVITY_WARNING"; systemMessage: ChatMessage }
+  | {
+      type: "CLOSE_LIVE_CHAT_TIMEOUT";
+      systemMessage: ChatMessage;
+      closedAt: string;
+    }
+  | { type: "MARK_QUEUE_WAIT_TIMEOUT"; systemMessage: ChatMessage }
+  | { type: "START_NEW_AGENT_CHAT" }
   | { type: "OPEN_AGENT_TAB" }
   | {
       type: "SWITCH_TO_ASSISTANT";
@@ -180,6 +209,13 @@ const createInitialState = (): AssistantStoreState => ({
   chatMode: "assistant",
   assignedAgent: null,
   liveChatStatus: "idle",
+  closeReason: null,
+  closedAt: null,
+  awaitingReplyFrom: null,
+  inactivityWarningSent: false,
+  inactivityDeadlineAt: null,
+  queueStartedAt: null,
+  queueWaitTimedOut: false,
   liveChatCategoryId: "cat-profile",
   liveChatCategoryName: "Employee Profile & HR",
   liveChatTeamName: "HR Operations Team",
@@ -189,6 +225,7 @@ const createInitialState = (): AssistantStoreState => ({
   linkedTicketId: null,
   lastReadArticleTitle: null,
   tickets: [],
+  chatHistory: INITIAL_MOCK_CHAT_HISTORY,
   conversationState: "GREETING",
   messages: [createGreetingMessage()],
   agentMessages: [],
@@ -328,19 +365,27 @@ const assistantReducer = (
       };
     case "SET_SCENARIO":
       return { ...state, activeScenarioId: action.scenarioId };
-    case "START_AGENT_CHAT":
+    case "START_AGENT_CHAT": {
+      const isFresh = state.liveChatStatus === "idle";
       return {
         ...state,
         chatMode: "agent",
-        assignedAgent:
-          state.liveChatStatus === "idle" ? null : state.assignedAgent,
+        assignedAgent: isFresh ? null : state.assignedAgent,
         liveChatCategoryId: action.categoryId,
         liveChatCategoryName: action.categoryName,
         liveChatTeamName: action.teamName,
         liveChatTeamAgents: action.teamAgents,
         lastUserQuery: action.initialQuery || state.lastUserQuery,
-        liveChatStatus:
-          state.liveChatStatus === "idle" ? "waiting" : state.liveChatStatus,
+        liveChatStatus: isFresh ? "waiting" : state.liveChatStatus,
+        ...(isFresh && {
+          closeReason: null,
+          closedAt: null,
+          awaitingReplyFrom: "agent",
+          inactivityWarningSent: false,
+          inactivityDeadlineAt: null,
+          queueStartedAt: DateTime.now().toMillis(),
+          queueWaitTimedOut: false,
+        }),
         isAgentTyping: state.agentAutoReplyEnabled,
         agentMessages:
           state.agentMessages.length === 0
@@ -352,17 +397,26 @@ const assistantReducer = (
               ]
             : state.agentMessages,
       };
+    }
     case "AGENT_JOINED":
       return {
         ...state,
         assignedAgent: action.agent,
         liveChatStatus: "active",
+        awaitingReplyFrom: "employee",
+        inactivityWarningSent: false,
+        inactivityDeadlineAt: DateTime.now().toMillis() + INACTIVITY_CLOSE_MS,
+        queueStartedAt: null,
+        queueWaitTimedOut: false,
         isAgentTyping: false,
         agentMessages: [...state.agentMessages, action.greetingMessage],
       };
     case "START_AGENT_MESSAGE":
       return {
         ...state,
+        awaitingReplyFrom: "agent",
+        inactivityWarningSent: false,
+        inactivityDeadlineAt: null,
         isAgentTyping: state.agentAutoReplyEnabled,
         agentMessages: [...state.agentMessages, action.userMessage],
       };
@@ -370,6 +424,11 @@ const assistantReducer = (
       return {
         ...state,
         liveChatStatus: "active",
+        awaitingReplyFrom: "employee",
+        inactivityWarningSent: false,
+        inactivityDeadlineAt: DateTime.now().toMillis() + INACTIVITY_CLOSE_MS,
+        queueStartedAt: null,
+        queueWaitTimedOut: false,
         isAgentTyping: false,
         agentMessages: [...state.agentMessages, action.replyMessage],
       };
@@ -388,6 +447,11 @@ const assistantReducer = (
         ...state,
         assignedAgent: action.agent,
         liveChatStatus: "active",
+        awaitingReplyFrom: "employee",
+        inactivityWarningSent: false,
+        inactivityDeadlineAt: DateTime.now().toMillis() + INACTIVITY_CLOSE_MS,
+        queueStartedAt: null,
+        queueWaitTimedOut: false,
         isAgentTyping: false,
         agentMessages: [...state.agentMessages, action.systemMessage],
       };
@@ -396,6 +460,11 @@ const assistantReducer = (
         ...state,
         assignedAgent: null,
         liveChatStatus: "waiting",
+        awaitingReplyFrom: "agent",
+        inactivityWarningSent: false,
+        inactivityDeadlineAt: null,
+        queueStartedAt: DateTime.now().toMillis(),
+        queueWaitTimedOut: false,
         liveChatCategoryId: action.categoryId,
         liveChatCategoryName: action.categoryName,
         liveChatTeamName: action.teamName,
@@ -407,6 +476,11 @@ const assistantReducer = (
       return {
         ...state,
         liveChatStatus: "active",
+        awaitingReplyFrom: "employee",
+        inactivityWarningSent: false,
+        inactivityDeadlineAt: DateTime.now().toMillis() + INACTIVITY_CLOSE_MS,
+        queueStartedAt: null,
+        queueWaitTimedOut: false,
         isAgentTyping: false,
         agentMessages: [...state.agentMessages, action.message],
       };
@@ -414,6 +488,13 @@ const assistantReducer = (
       return {
         ...state,
         liveChatStatus: "resolved",
+        closeReason: "agent_resolved",
+        closedAt: action.closedAt,
+        awaitingReplyFrom: null,
+        inactivityWarningSent: false,
+        inactivityDeadlineAt: null,
+        queueStartedAt: null,
+        queueWaitTimedOut: false,
         isAgentTyping: false,
         agentMessages: [...state.agentMessages, action.systemMessage],
       };
@@ -421,12 +502,94 @@ const assistantReducer = (
       return {
         ...state,
         liveChatStatus: "converted",
+        closeReason: "converted_to_ticket",
+        closedAt: action.closedAt,
+        awaitingReplyFrom: null,
+        inactivityWarningSent: false,
+        inactivityDeadlineAt: null,
+        queueStartedAt: null,
+        queueWaitTimedOut: false,
         linkedTicketId: action.ticket.id,
         tickets: [action.ticket, ...state.tickets],
         ticketCounter: state.ticketCounter + 1,
         isAgentTyping: false,
         agentMessages: [...state.agentMessages, action.systemMessage],
       };
+    case "SEND_INACTIVITY_WARNING":
+      return {
+        ...state,
+        inactivityWarningSent: true,
+        agentMessages: [...state.agentMessages, action.systemMessage],
+      };
+    case "CLOSE_LIVE_CHAT_TIMEOUT":
+      return {
+        ...state,
+        liveChatStatus: "closed",
+        closeReason: "user_inactivity_timeout",
+        closedAt: action.closedAt,
+        awaitingReplyFrom: null,
+        inactivityWarningSent: false,
+        inactivityDeadlineAt: null,
+        queueStartedAt: null,
+        queueWaitTimedOut: false,
+        isAgentTyping: false,
+        agentMessages: [...state.agentMessages, action.systemMessage],
+      };
+    case "MARK_QUEUE_WAIT_TIMEOUT":
+      return {
+        ...state,
+        queueWaitTimedOut: true,
+        agentMessages: [...state.agentMessages, action.systemMessage],
+      };
+    case "START_NEW_AGENT_CHAT": {
+      const archivedSession: EmployeeChatSession | null =
+        state.agentMessages.length > 0 && state.liveChatStatus !== "idle"
+          ? {
+              id: state.sessionReference,
+              categoryId: state.liveChatCategoryId,
+              categoryName: state.liveChatCategoryName,
+              teamName: state.liveChatTeamName,
+              assignedAgent: state.assignedAgent,
+              status: state.liveChatStatus,
+              closeReason: state.closeReason,
+              createdAt:
+                state.agentMessages[0]?.timestamp ??
+                DateTime.now().toFormat("dd LLL yyyy, hh:mm a"),
+              closedAt: state.closedAt,
+              moduleLabel: state.context.label,
+              linkedTicketId: state.linkedTicketId,
+              lastMessage:
+                state.agentMessages.at(-1)?.text ?? "Chat session ended.",
+              messages: state.agentMessages,
+            }
+          : null;
+
+      const nextHistory = archivedSession
+        ? [
+            archivedSession,
+            ...state.chatHistory.filter((s) => s.id !== archivedSession.id),
+          ]
+        : state.chatHistory;
+
+      return {
+        ...state,
+        chatMode: "agent",
+        assignedAgent: null,
+        liveChatStatus: "idle",
+        closeReason: null,
+        closedAt: null,
+        awaitingReplyFrom: null,
+        inactivityWarningSent: false,
+        inactivityDeadlineAt: null,
+        queueStartedAt: null,
+        queueWaitTimedOut: false,
+        linkedTicketId: null,
+        isAgentTyping: false,
+        agentMessages: [],
+        chatHistory: nextHistory,
+        sessionReference: createSessionReference(),
+      };
+    }
     case "OPEN_AGENT_TAB":
       return {
         ...state,
@@ -445,7 +608,13 @@ const assistantReducer = (
         ticketCounter: state.ticketCounter,
       };
     case "HYDRATE":
-      return { ...state, ...action.state };
+      return {
+        ...state,
+        ...action.state,
+        chatHistory: Array.isArray(action.state.chatHistory)
+          ? action.state.chatHistory
+          : state.chatHistory,
+      };
     default:
       return state;
   }
@@ -483,6 +652,13 @@ export const useSupportAssistant = () => {
         chatMode: state.chatMode,
         assignedAgent: state.assignedAgent,
         liveChatStatus: state.liveChatStatus,
+        closeReason: state.closeReason,
+        closedAt: state.closedAt,
+        awaitingReplyFrom: state.awaitingReplyFrom,
+        inactivityWarningSent: state.inactivityWarningSent,
+        inactivityDeadlineAt: state.inactivityDeadlineAt,
+        queueStartedAt: state.queueStartedAt,
+        queueWaitTimedOut: state.queueWaitTimedOut,
         liveChatCategoryId: state.liveChatCategoryId,
         liveChatCategoryName: state.liveChatCategoryName,
         liveChatTeamName: state.liveChatTeamName,
@@ -492,6 +668,7 @@ export const useSupportAssistant = () => {
         linkedTicketId: state.linkedTicketId,
         lastReadArticleTitle: state.lastReadArticleTitle,
         tickets: state.tickets,
+        chatHistory: state.chatHistory,
         conversationState:
           state.conversationState === "PROCESSING"
             ? "AWAITING_QUERY"
@@ -536,7 +713,7 @@ export const useSupportAssistant = () => {
       const userMessage = createEmployeeMessage(trimmed);
 
       if (state.chatMode === "agent" && !overrideIntent) {
-        if (state.isAgentTyping) {
+        if (state.isAgentTyping || isLiveChatEnded(state.liveChatStatus)) {
           return;
         }
         dispatch({ type: "START_AGENT_MESSAGE", userMessage });
@@ -650,6 +827,7 @@ export const useSupportAssistant = () => {
       state.context.module,
       state.conversationState,
       state.isAgentTyping,
+      state.liveChatStatus,
       state.sessionReference,
     ]
   );
@@ -816,6 +994,7 @@ export const useSupportAssistant = () => {
     const agent = state.assignedAgent ?? getAgentForModule(state.context.module);
     dispatch({
       type: "RESOLVE_LIVE_CHAT",
+      closedAt: DateTime.now().toISO() ?? "",
       systemMessage: {
         id: createMessageId("agent-resolve"),
         sender: "system",
@@ -859,6 +1038,7 @@ export const useSupportAssistant = () => {
     dispatch({
       type: "CONVERT_CHAT_TO_TICKET",
       ticket,
+      closedAt: DateTime.now().toISO() ?? "",
       systemMessage: {
         id: createMessageId("agent-ticket"),
         sender: "system",
@@ -877,6 +1057,98 @@ export const useSupportAssistant = () => {
     state.sessionReference,
     state.ticketCounter,
     state.troubleshootingHistory,
+  ]);
+
+  const startNewAgentChat = useCallback(() => {
+    dispatch({ type: "START_NEW_AGENT_CHAT" });
+  }, []);
+
+  useEffect(() => {
+    const shouldCheckInactivity =
+      state.liveChatStatus === "active" &&
+      state.awaitingReplyFrom === "employee" &&
+      state.inactivityDeadlineAt !== null;
+
+    const shouldCheckQueueTimeout =
+      state.liveChatStatus === "waiting" &&
+      state.queueStartedAt !== null &&
+      !state.queueWaitTimedOut;
+
+    if (!shouldCheckInactivity && !shouldCheckQueueTimeout) {
+      return;
+    }
+
+    const evaluateTimeouts = () => {
+      const now = DateTime.now().toMillis();
+
+      if (shouldCheckInactivity && state.inactivityDeadlineAt !== null) {
+        const elapsedSinceAgentReply =
+          now - (state.inactivityDeadlineAt - INACTIVITY_CLOSE_MS);
+
+        if (now >= state.inactivityDeadlineAt) {
+          dispatch({
+            type: "CLOSE_LIVE_CHAT_TIMEOUT",
+            closedAt: DateTime.now().toISO() ?? "",
+            systemMessage: {
+              id: createMessageId("sys-timeout-close"),
+              sender: "system",
+              type: "system",
+              text: "Chat closed due to 30 minutes of inactivity. Start a new chat anytime if you still need help.",
+              timestamp: currentTimestampLabel(),
+            },
+          });
+          return;
+        }
+
+        if (
+          elapsedSinceAgentReply >= INACTIVITY_WARNING_MS &&
+          !state.inactivityWarningSent
+        ) {
+          dispatch({
+            type: "SEND_INACTIVITY_WARNING",
+            systemMessage: {
+              id: createMessageId("sys-timeout-warn"),
+              sender: "system",
+              type: "system",
+              text: "Are you still there? This chat will automatically close in 5 minutes if we don't hear back.",
+              timestamp: currentTimestampLabel(),
+            },
+          });
+        }
+      }
+
+      if (
+        shouldCheckQueueTimeout &&
+        state.queueStartedAt !== null &&
+        now - state.queueStartedAt >= QUEUE_WAIT_TIMEOUT_MS
+      ) {
+        dispatch({
+          type: "MARK_QUEUE_WAIT_TIMEOUT",
+          systemMessage: {
+            id: createMessageId("sys-queue-timeout"),
+            sender: "system",
+            type: "system",
+            text: "No specialist is available right now (5 min wait). You can continue waiting or convert this chat to a support ticket.",
+            timestamp: currentTimestampLabel(),
+          },
+        });
+      }
+    };
+
+    evaluateTimeouts();
+    const intervalId = window.setInterval(
+      evaluateTimeouts,
+      TIMEOUT_SWEEP_INTERVAL_MS
+    );
+
+    return () => window.clearInterval(intervalId);
+  }, [
+    state.awaitingReplyFrom,
+    state.inactivityDeadlineAt,
+    state.inactivityWarningSent,
+    state.liveChatStatus,
+    state.queueStartedAt,
+    state.queueWaitTimedOut,
   ]);
 
   const openAgentTab = useCallback(() => {
@@ -1310,5 +1582,6 @@ export const useSupportAssistant = () => {
     sendAgentConsoleMessage,
     resolveLiveChat,
     convertLiveChatToTicket,
+    startNewAgentChat,
   };
 };
